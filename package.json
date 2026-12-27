@@ -1,0 +1,13 @@
+{
+  "name": "nomoreanxiety",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Two-sided Admin/User checklist and check-in alarm web app (PWA)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

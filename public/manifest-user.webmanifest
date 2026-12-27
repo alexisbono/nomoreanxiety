@@ -1,0 +1,18 @@
+{
+  "name": "NoMoreAnxiety",
+  "short_name": "NoMoreAnxiety",
+  "description": "Checklist and check-in alarm for NoMoreAnxiety",
+  "start_url": "/user",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fff2f6",
+  "theme_color": "#fff2f6",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

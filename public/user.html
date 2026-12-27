@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#fff2f6" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="NoMoreAnxiety" />
+  <link rel="manifest" href="/manifest-user.webmanifest" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="stylesheet" href="/styles.css" />
+  <title>NoMoreAnxiety</title>
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div class="brand">
+        <img src="/icon.svg" alt="NoMoreAnxiety" />
+        <div>
+          <h1>NoMoreAnxiety</h1>
+          <small>Tap each item when done 💗</small>
+        </div>
+      </div>
+      <span id="connPill" class="pill"><span class="dot"></span>Connecting</span>
+    </header>
+
+    <!-- iPhone Safari requires one tap to unlock Web Audio -->
+    <div id="soundBanner" class="sound-banner">
+      <span id="soundLabel">🔇 Tap once to arm the loud alarm sound</span>
+      <button id="armSoundBtn" class="btn-calm btn-sm" type="button">Enable</button>
+    </div>
+
+    <!-- Progress Card -->
+    <section class="card">
+      <div class="progress-meta">
+        <span id="progressText">0 of 0 done</span>
+        <span id="progressPct">0%</span>
+      </div>
+      <div class="progress-track">
+        <div id="progressFill" class="progress-fill"></div>
+      </div>
+    </section>
+
+    <!-- Checklist -->
+    <section class="card">
+      <div id="allDoneBanner" class="all-done" style="display:none;">
+        All done, love! So proud of you 💗
+      </div>
+      <div id="userList" class="user-list"></div>
+    </section>
+  </main>
+
+  <!-- Full-screen Ugly Loud Alarm Overlay -->
+  <div id="alarmOverlay" class="alarm-overlay" role="alertdialog" aria-modal="true">
+    <div class="siren-emoji">🚨</div>
+    <h1>ALARM</h1>
+    <p id="alarmOverlayMsg">Check in right now!</p>
+    <button id="stopAlarmBtn" class="stop-alarm-btn" type="button">
+      Turn Off Alarm
+    </button>
+    <div id="alarmSoundHint" class="alarm-sound-hint"></div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="/alarm.js"></script>
+  <script>
+    const alarm = new window.UglyAlarm();
+
+    const connPill = document.getElementById("connPill");
+    const soundBanner = document.getElementById("soundBanner");
+    const soundLabel = document.getElementById("soundLabel");
+    const armSoundBtn = document.getElementById("armSoundBtn");
+    const progressText = document.getElementById("progressText");
+    const progressPct = document.getElementById("progressPct");
+    const progressFill = document.getElementById("progressFill");
+    const allDoneBanner = document.getElementById("allDoneBanner");
+    const userList = document.getElementById("userList");
+    const alarmOverlay = document.getElementById("alarmOverlay");
+    const alarmOverlayMsg = document.getElementById("alarmOverlayMsg");
+    const alarmSoundHint = document.getElementById("alarmSoundHint");
+    const stopAlarmBtn = document.getElementById("stopAlarmBtn");
+    const toastEl = document.getElementById("toast");
+
+    let currentState = null;
+    let toastTimer = null;
+
+    function toast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove("show"), 1800);
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function updateSoundBanner() {
+      if (alarm.unlocked) {
+        soundBanner.classList.add("armed");
+        soundLabel.textContent = "🔊 Alarm audio armed and ready";
+        armSoundBtn.textContent = "Test";
+        armSoundBtn.className = "btn-ghost btn-sm";
+      } else {
+        soundBanner.classList.remove("armed");
+        soundLabel.textContent = "🔇 Tap once to arm the loud alarm sound";
+        armSoundBtn.textContent = "Enable";
+        armSoundBtn.className = "btn-calm btn-sm";
+      }
+    }
+
+    async function handleAlarmState(alarmState) {
+      if (alarmState?.active) {
+        alarmOverlay.classList.add("active");
+        alarmOverlayMsg.textContent = alarmState.message || "Check in right now!";
+        await alarm.start();
+        alarmSoundHint.textContent = alarm.isAudioBlocked()
+          ? "Tap anywhere above if sound is muted by iPhone autoplay rules."
+          : "Tap TURN OFF ALARM to silence it.";
+      } else {
+        alarmOverlay.classList.remove("active");
+        alarm.stop();
+        alarmSoundHint.textContent = "";
+      }
+      updateSoundBanner();
+    }
+
+    function render(state) {
+      currentState = state;
+      const items = state.items || [];
+      const done = items.filter((i) => i.completed).length;
+      const pct = items.length ? Math.round((done / items.length) * 100) : 0;
+
+      progressText.textContent = `${done} of ${items.length} done`;
+      progressPct.textContent = `${pct}%`;
+      progressFill.style.width = `${pct}%`;
+      allDoneBanner.style.display = items.length > 0 && done === items.length ? "block" : "none";
+
+      if (!items.length) {
+        userList.innerHTML = `<div class="empty-state">No checklist items yet.</div>`;
+      } else {
+        userList.innerHTML = items
+          .map(
+            (item) => `
+            <button type="button" class="user-item ${item.completed ? "done" : ""}" data-id="${escapeHtml(item.id)}">
+              <span class="check-circle">${item.completed ? "✓" : ""}</span>
+              <span class="item-body">
+                <span class="item-text">${escapeHtml(item.text)}</span>
+                ${item.note ? `<span class="item-note" style="display:block;">${escapeHtml(item.note)}</span>` : ""}
+              </span>
+            </button>`
+          )
+          .join("");
+      }
+
+      handleAlarmState(state.alarm);
+    }
+
+    // Unlock Web Audio on first tap anywhere on the page (smooth iOS UX)
+    document.addEventListener(
+      "pointerdown",
+      async () => {
+        if (!alarm.unlocked) {
+          await alarm.unlock({ playChime: false });
+          updateSoundBanner();
+          if (currentState?.alarm?.active && alarm.isAudioBlocked()) {
+            alarm.stop();
+            await alarm.start();
+          }
+        }
+      },
+      { passive: true }
+    );
+
+    armSoundBtn.addEventListener("click", async () => {
+      await alarm.unlock({ playChime: true });
+      updateSoundBanner();
+      toast(alarm.unlocked ? "Alarm audio ready!" : "Tap again to enable audio");
+    });
+
+    stopAlarmBtn.addEventListener("click", async () => {
+      alarm.stop();
+      alarmOverlay.classList.remove("active");
+      try {
+        const res = await fetch("/api/alarm/stop", { method: "POST" });
+        if (res.ok) render(await res.json());
+        toast("Alarm turned off");
+      } catch {
+        toast("Could not reach server");
+      }
+    });
+
+    userList.addEventListener("click", async (e) => {
+      const btn = e.target.closest(".user-item");
+      if (!btn || !currentState) return;
+      const id = btn.dataset.id;
+      const item = currentState.items.find((i) => i.id === id);
+      if (!item) return;
+
+      // Optimistic instant toggle so tapping feels snappy on iPhone
+      const nextCompleted = !item.completed;
+      item.completed = nextCompleted;
+      render(currentState);
+
+      try {
+        const res = await fetch(`/api/items/${encodeURIComponent(id)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ completed: nextCompleted }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          render(data.state);
+        }
+      } catch {
+        toast("Offline — change not saved");
+      }
+    });
+
+    function connect() {
+      const es = new EventSource("/api/events");
+      es.addEventListener("open", () => {
+        connPill.className = "pill live";
+        connPill.innerHTML = `<span class="dot"></span>Live`;
+      });
+      es.addEventListener("state", (event) => {
+        render(JSON.parse(event.data));
+      });
+      es.addEventListener("error", () => {
+        connPill.className = "pill";
+        connPill.innerHTML = `<span class="dot"></span>Reconnecting`;
+      });
+    }
+
+    async function refresh() {
+      try {
+        const res = await fetch("/api/state", { cache: "no-store" });
+        if (res.ok) render(await res.json());
+      } catch {
+        // ignore transient error
+      }
+    }
+
+    // Re-sync cleanly when iPhone wakes up or returns to app
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) refresh();
+    });
+
+    // Light safety polling fallback in case SSE sleeps on iOS background
+    setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 5000);
+
+    refresh();
+    connect();
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#fff2f6" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="NMA Admin" />
+  <link rel="manifest" href="/manifest-admin.webmanifest" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="stylesheet" href="/styles.css" />
+  <title>Admin — NoMoreAnxiety</title>
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div class="brand">
+        <img src="/icon.svg" alt="NoMoreAnxiety" />
+        <div>
+          <h1>NoMoreAnxiety</h1>
+          <small>With love • Admin</small>
+        </div>
+      </div>
+      <span id="connPill" class="pill"><span class="dot"></span>Connecting</span>
+    </header>
+
+    <!-- Alarm Control Card -->
+    <section class="card">
+      <div class="card-title">
+        <span>Alarm Control</span>
+        <span id="alarmBadge" class="pill">Quiet</span>
+      </div>
+
+      <label class="field-label" for="alarmMessage">Message shown on the alarm screen</label>
+      <input id="alarmMessage" type="text" maxlength="160" placeholder="Check in right now!" />
+
+      <button id="triggerAlarmBtn" class="btn-danger alarm-big-btn" type="button">
+        💗 Send Alarm
+      </button>
+
+      <button id="stopAlarmBtn" class="btn-ghost btn-block" type="button" style="margin-top:8px; display:none;">
+        Stop Alarm From Admin
+      </button>
+      <p id="alarmMeta" class="muted" style="margin:10px 0 0;"></p>
+    </section>
+
+    <!-- Progress Card -->
+    <section class="card">
+      <div class="card-title">
+        <span>User Progress</span>
+        <button id="resetBtn" class="btn-ghost btn-sm" type="button">Uncheck All</button>
+      </div>
+      <div class="progress-meta">
+        <span id="progressText">0 of 0 completed</span>
+        <span id="progressPct">0%</span>
+      </div>
+      <div class="progress-track">
+        <div id="progressFill" class="progress-fill"></div>
+      </div>
+    </section>
+
+    <!-- Add Checklist Item -->
+    <section class="card">
+      <div class="card-title"><span>Add Checklist Item</span></div>
+      <form id="addForm" class="stack">
+        <div>
+          <label class="field-label" for="newItemText">Task</label>
+          <input id="newItemText" type="text" maxlength="180" placeholder="e.g. Take a deep breath" required />
+        </div>
+        <div>
+          <label class="field-label" for="newItemNote">Short note (optional)</label>
+          <input id="newItemNote" type="text" maxlength="300" placeholder="Optional tip or reminder" />
+        </div>
+        <button class="btn-primary btn-block" type="submit">+ Add Item</button>
+      </form>
+    </section>
+
+    <!-- Checklist Editor -->
+    <section class="card">
+      <div class="card-title">
+        <span>Manage Checklist</span>
+        <span id="itemCount" class="muted">0 items</span>
+      </div>
+      <div id="adminList" class="stack"></div>
+    </section>
+
+    <!-- Optional Admin PIN -->
+    <section class="card">
+      <div class="card-title">
+        <span>Admin PIN (Optional)</span>
+        <span id="pinStatus" class="muted">Not set</span>
+      </div>
+      <form id="pinForm" class="row">
+        <input id="newPinInput" type="password" inputmode="numeric" maxlength="12" placeholder="Set PIN (leave blank to clear)" />
+        <button class="btn-ghost btn-sm" type="submit" style="white-space:nowrap;">Save</button>
+      </form>
+    </section>
+  </main>
+
+  <!-- PIN Unlock Modal -->
+  <div id="pinModal" class="pin-modal">
+    <div class="card">
+      <h2 style="margin:0 0 6px;">Enter Admin PIN</h2>
+      <p class="muted" style="margin:0 0 14px;">This admin panel is locked with a PIN.</p>
+      <form id="unlockPinForm" class="stack">
+        <input id="unlockPinInput" type="password" inputmode="numeric" placeholder="Admin PIN" required />
+        <button class="btn-primary btn-block" type="submit">Unlock</button>
+        <p id="unlockPinError" class="muted" style="color:var(--danger); margin:0;"></p>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const PIN_KEY = "nma_admin_pin";
+    let adminPin = localStorage.getItem(PIN_KEY) || "";
+    let currentState = null;
+
+    const connPill = document.getElementById("connPill");
+    const alarmBadge = document.getElementById("alarmBadge");
+    const alarmMessage = document.getElementById("alarmMessage");
+    const triggerAlarmBtn = document.getElementById("triggerAlarmBtn");
+    const stopAlarmBtn = document.getElementById("stopAlarmBtn");
+    const alarmMeta = document.getElementById("alarmMeta");
+    const progressText = document.getElementById("progressText");
+    const progressPct = document.getElementById("progressPct");
+    const progressFill = document.getElementById("progressFill");
+    const itemCount = document.getElementById("itemCount");
+    const adminList = document.getElementById("adminList");
+    const pinStatus = document.getElementById("pinStatus");
+    const pinModal = document.getElementById("pinModal");
+    const unlockPinError = document.getElementById("unlockPinError");
+    const toastEl = document.getElementById("toast");
+
+    let toastTimer = null;
+    function toast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2000);
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function formatTime(iso) {
+      if (!iso) return "";
+      return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }
+
+    async function api(url, options = {}) {
+      const res = await fetch(url, {
+        ...options,
+        headers: {
+          "Content-Type": "application/json",
+          "X-Admin-Pin": adminPin,
+          ...(options.headers || {}),
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 403) {
+        pinModal.classList.add("active");
+        throw new Error(data.error || "Admin PIN required");
+      }
+      if (!res.ok) {
+        throw new Error(data.error || "Request failed");
+      }
+      return data;
+    }
+
+    function render(state) {
+      currentState = state;
+
+      if (state.hasAdminPin && !adminPin) {
+        pinModal.classList.add("active");
+      }
+      pinStatus.textContent = state.hasAdminPin ? "Active" : "Not set";
+
+      if (document.activeElement !== alarmMessage && state.alarm?.message) {
+        alarmMessage.value = state.alarm.message;
+      }
+
+      if (state.alarm?.active) {
+        alarmBadge.className = "pill alarm";
+        alarmBadge.textContent = "RINGING";
+        stopAlarmBtn.style.display = "inline-flex";
+        alarmMeta.textContent = `Triggered at ${formatTime(state.alarm.triggeredAt)} — waiting for user to turn it off.`;
+      } else {
+        alarmBadge.className = "pill live";
+        alarmBadge.textContent = "Quiet";
+        stopAlarmBtn.style.display = "none";
+        alarmMeta.textContent = state.alarm?.stoppedAt
+          ? `Last turned off at ${formatTime(state.alarm.stoppedAt)}.`
+          : "Alarm is ready.";
+      }
+
+      const items = state.items || [];
+      const done = items.filter((i) => i.completed).length;
+      const pct = items.length ? Math.round((done / items.length) * 100) : 0;
+      progressText.textContent = `${done} of ${items.length} completed`;
+      progressPct.textContent = `${pct}%`;
+      progressFill.style.width = `${pct}%`;
+      itemCount.textContent = `${items.length} ${items.length === 1 ? "item" : "items"}`;
+
+      if (!items.length) {
+        adminList.innerHTML = `<div class="empty-state">No checklist items yet. Add one above!</div>`;
+        return;
+      }
+
+      adminList.innerHTML = items
+        .map(
+          (item, idx) => `
+          <div class="admin-item ${item.completed ? "done" : ""}" data-id="${escapeHtml(item.id)}">
+            <div class="admin-item-head">
+              <div style="flex:1; min-width:0;">
+                <div class="item-text">${item.completed ? "💗 " : "🤍 "}${escapeHtml(item.text)}</div>
+                ${item.note ? `<div class="item-note">${escapeHtml(item.note)}</div>` : ""}
+              </div>
+              <div class="row">
+                <button class="btn-ghost btn-sm" type="button" data-action="up" ${idx === 0 ? "disabled" : ""} title="Move up">↑</button>
+                <button class="btn-ghost btn-sm" type="button" data-action="down" ${idx === items.length - 1 ? "disabled" : ""} title="Move down">↓</button>
+              </div>
+            </div>
+            <div class="row-wrap">
+              <button class="btn-ghost btn-sm" type="button" data-action="toggle">${item.completed ? "Mark Incomplete" : "Mark Done"}</button>
+              <button class="btn-ghost btn-sm" type="button" data-action="edit">Edit</button>
+              <button class="btn-ghost btn-sm" type="button" data-action="delete" style="color:var(--danger);">Delete</button>
+            </div>
+          </div>`
+        )
+        .join("");
+    }
+
+    triggerAlarmBtn.addEventListener("click", async () => {
+      try {
+        const data = await api("/api/alarm/trigger", {
+          method: "POST",
+          body: JSON.stringify({ message: alarmMessage.value.trim() || "Check in right now!" }),
+        });
+        render(data);
+        toast("Alarm triggered!");
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    stopAlarmBtn.addEventListener("click", async () => {
+      try {
+        const data = await api("/api/alarm/stop", { method: "POST" });
+        render(data);
+        toast("Alarm stopped");
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    document.getElementById("resetBtn").addEventListener("click", async () => {
+      try {
+        const data = await api("/api/items/reset", { method: "POST" });
+        render(data);
+        toast("All items unchecked");
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    document.getElementById("addForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const textEl = document.getElementById("newItemText");
+      const noteEl = document.getElementById("newItemNote");
+      try {
+        const data = await api("/api/items", {
+          method: "POST",
+          body: JSON.stringify({ text: textEl.value, note: noteEl.value }),
+        });
+        textEl.value = "";
+        noteEl.value = "";
+        render(data.state);
+        toast("Item added");
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    adminList.addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-action]");
+      if (!btn) return;
+      const card = btn.closest(".admin-item");
+      const id = card?.dataset.id;
+      const item = currentState?.items?.find((i) => i.id === id);
+      if (!id || !item) return;
+
+      const action = btn.dataset.action;
+      try {
+        if (action === "toggle") {
+          const data = await api(`/api/items/${encodeURIComponent(id)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ completed: !item.completed }),
+          });
+          render(data.state);
+        } else if (action === "edit") {
+          const nextText = prompt("Edit checklist task:", item.text);
+          if (nextText === null || !nextText.trim()) return;
+          const nextNote = prompt("Edit note (leave blank for none):", item.note || "");
+          const data = await api(`/api/items/${encodeURIComponent(id)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ text: nextText.trim(), note: nextNote === null ? item.note || "" : nextNote }),
+          });
+          render(data.state);
+          toast("Item updated");
+        } else if (action === "delete") {
+          const data = await api(`/api/items/${encodeURIComponent(id)}`, { method: "DELETE" });
+          render(data);
+          toast("Item deleted");
+        } else if (action === "up" || action === "down") {
+          const data = await api("/api/items/reorder", {
+            method: "POST",
+            body: JSON.stringify({ id, direction: action }),
+          });
+          render(data);
+        }
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    document.getElementById("pinForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const input = document.getElementById("newPinInput");
+      const newPin = input.value.trim();
+      try {
+        const data = await api("/api/admin/pin", {
+          method: "POST",
+          body: JSON.stringify({ newPin }),
+        });
+        adminPin = newPin;
+        localStorage.setItem(PIN_KEY, adminPin);
+        input.value = "";
+        toast(data.hasAdminPin ? "Admin PIN saved" : "Admin PIN cleared");
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    document.getElementById("unlockPinForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const value = document.getElementById("unlockPinInput").value.trim();
+      adminPin = value;
+      try {
+        const res = await fetch("/api/admin/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Admin-Pin": adminPin },
+        });
+        const data = await res.json();
+        if (data.ok) {
+          localStorage.setItem(PIN_KEY, adminPin);
+          pinModal.classList.remove("active");
+          unlockPinError.textContent = "";
+          document.getElementById("unlockPinInput").value = "";
+          toast("Unlocked");
+        } else {
+          unlockPinError.textContent = "Wrong PIN. Try again.";
+        }
+      } catch {
+        unlockPinError.textContent = "Could not verify PIN.";
+      }
+    });
+
+    function connect() {
+      const es = new EventSource("/api/events");
+      es.addEventListener("open", () => {
+        connPill.className = "pill live";
+        connPill.innerHTML = `<span class="dot"></span>Live`;
+      });
+      es.addEventListener("state", (event) => {
+        render(JSON.parse(event.data));
+      });
+      es.addEventListener("error", () => {
+        connPill.className = "pill";
+        connPill.innerHTML = `<span class="dot"></span>Reconnecting`;
+      });
+    }
+
+    async function refresh() {
+      try {
+        const res = await fetch("/api/state", { cache: "no-store" });
+        if (res.ok) render(await res.json());
+      } catch {
+        // ignore transient errors
+      }
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) refresh();
+    });
+
+    refresh();
+    connect();
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+  </script>
+</body>
+</html>
