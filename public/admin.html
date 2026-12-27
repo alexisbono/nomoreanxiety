@@ -44,6 +44,7 @@
         Stop Alarm From Admin
       </button>
       <p id="alarmMeta" class="muted" style="margin:10px 0 0;"></p>
+      <p id="pushMeta" class="muted" style="margin:4px 0 0;"></p>
     </section>
 
     <!-- Progress Card -->
@@ -125,6 +126,7 @@
     const triggerAlarmBtn = document.getElementById("triggerAlarmBtn");
     const stopAlarmBtn = document.getElementById("stopAlarmBtn");
     const alarmMeta = document.getElementById("alarmMeta");
+    const pushMeta = document.getElementById("pushMeta");
     const progressText = document.getElementById("progressText");
     const progressPct = document.getElementById("progressPct");
     const progressFill = document.getElementById("progressFill");
@@ -202,6 +204,10 @@
           : "Alarm is ready.";
       }
 
+      pushMeta.textContent = state.ntfyEnabled
+        ? "Push alerts (ntfy): Ready for locked phone"
+        : "Push alerts (ntfy): Not set up yet (in-app only)";
+
       const items = state.items || [];
       const done = items.filter((i) => i.completed).length;
       const pct = items.length ? Math.round((done / items.length) * 100) : 0;
@@ -246,7 +252,13 @@
           body: JSON.stringify({ message: alarmMessage.value.trim() || "Check in right now!" }),
         });
         render(data);
-        toast("Alarm triggered!");
+        if (data.push?.sent) {
+          toast("Alarm + push alert sent!");
+        } else if (data.push?.error) {
+          toast(`Alarm sent (push failed: ${data.push.error})`);
+        } else {
+          toast("Alarm sent!");
+        }
       } catch (err) {
         toast(err.message);
       }

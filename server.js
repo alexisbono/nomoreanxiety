@@ -11,6 +11,12 @@ const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const DATA_FILE = path.join(DATA_DIR, "state.json");
 
+// Optional ntfy push notification config (for locked/closed phone alerts)
+const NTFY_SERVER = (process.env.NTFY_SERVER || "https://ntfy.sh").replace(/\/+$/, "");
+const NTFY_TOPIC = (process.env.NTFY_TOPIC || "").trim();
+const NTFY_TOKEN = (process.env.NTFY_TOKEN || "").trim();
+const APP_PUBLIC_URL = (process.env.APP_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -93,9 +99,68 @@ function publicState() {
   return {
     alarm: state.alarm,
     hasAdminPin: state.adminPin.length > 0,
+    ntfyEnabled: Boolean(NTFY_TOPIC),
     items: state.items,
     updatedAt: state.updatedAt,
   };
+}
+
+function getBaseUrl(req) {
+  if (APP_PUBLIC_URL) return APP_PUBLIC_URL;
+  const protoHeader = req.headers["x-forwarded-proto"];
+  const proto = typeof protoHeader === "string" ? protoHeader.split(",")[0].trim() : "https";
+  const host = req.headers.host || "nomoreanxiety.onrender.com";
+  return `${proto}://${host}`;
+}
+
+async function sendNtfyAlarm(message, baseUrl) {
+  if (!NTFY_TOPIC) {
+    return { sent: false, skipped: true };
+  }
+  const userUrl = `${baseUrl}/user`;
+  const stopUrl = `${baseUrl}/api/alarm/stop`;
+  const headers = { "Content-Type": "application/json" };
+  if (NTFY_TOKEN) {
+    headers.Authorization = `Bearer ${NTFY_TOKEN}`;
+  }
+  try {
+    const res = await fetch(NTFY_SERVER, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        topic: NTFY_TOPIC,
+        title: "NoMoreAnxiety Alarm!",
+        message,
+        priority: 5,
+        tags: ["rotating_light", "heart"],
+        click: userUrl,
+        actions: [
+          {
+            action: "view",
+            label: "Open & Turn Off",
+            url: userUrl,
+            clear: true,
+          },
+          {
+            action: "http",
+            label: "Turn Off Alarm",
+            url: stopUrl,
+            method: "POST",
+            clear: true,
+          },
+        ],
+      }),
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      console.error("ntfy push failed:", res.status, text);
+      return { sent: false, error: `ntfy HTTP ${res.status}` };
+    }
+    return { sent: true };
+  } catch (err) {
+    console.error("ntfy push error:", err.message);
+    return { sent: false, error: err.message };
+  }
 }
 
 function saveAndBroadcast() {
@@ -255,7 +320,8 @@ const server = http.createServer(async (req, res) => {
         stoppedAt: state.alarm.stoppedAt,
       };
       saveAndBroadcast();
-      sendJson(res, 200, publicState());
+      const push = await sendNtfyAlarm(state.alarm.message, getBaseUrl(req));
+      sendJson(res, 200, { ...publicState(), push });
       return;
     }
 

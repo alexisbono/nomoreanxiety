@@ -6,12 +6,22 @@
 //   3. Update BASE_URL when hosted online.
 //   4. Add a Small or Medium Scriptable widget to your Home Screen and select it.
 
-const BASE_URL = "http://192.168.1.105:3000"; // <-- Update when hosted online
+const BASE_URL = "https://nomoreanxiety.onrender.com";
+
+function cleanBaseUrl(url) {
+  return String(url || "").trim().replace(/\/+(admin|user)?\/?$/i, "");
+}
+
+const API_BASE = cleanBaseUrl(BASE_URL);
 
 async function loadState() {
-  const req = new Request(`${BASE_URL}/api/state`);
-  req.timeoutInterval = 8;
-  return await req.loadJSON();
+  const req = new Request(`${API_BASE}/api/state`);
+  req.timeoutInterval = 30;
+  const data = await req.loadJSON();
+  if (!data || !data.alarm) {
+    throw new Error("Unexpected response");
+  }
+  return data;
 }
 
 function softPinkGradient() {
@@ -23,7 +33,7 @@ function softPinkGradient() {
 
 function buildWidget(state, errorMsg) {
   const w = new ListWidget();
-  w.url = `${BASE_URL}/user`;
+  w.url = `${API_BASE}/user`;
   w.setPadding(14, 14, 14, 14);
 
   if (errorMsg) {
@@ -112,7 +122,7 @@ try {
   const state = await loadState();
   widget = buildWidget(state, null);
 } catch (err) {
-  widget = buildWidget(null, "Check server URL");
+  widget = buildWidget(null, String(err?.message || err));
 }
 
 if (config.runsInWidget) {
