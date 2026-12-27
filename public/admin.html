@@ -204,9 +204,12 @@
           : "Alarm is ready.";
       }
 
-      pushMeta.textContent = state.ntfyEnabled
-        ? "Push alerts (ntfy): Ready for locked phone"
-        : "Push alerts (ntfy): Not set up yet (in-app only)";
+      const pushServices = [];
+      if (state.discordEnabled) pushServices.push("Discord");
+      if (state.ntfyEnabled) pushServices.push("ntfy");
+      pushMeta.textContent = pushServices.length
+        ? `Push alerts (${pushServices.join(" + ")}): Ready for locked phone`
+        : "Push alerts: Not set up yet (in-app only)";
 
       const items = state.items || [];
       const done = items.filter((i) => i.completed).length;

@@ -11,10 +11,11 @@ const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const DATA_FILE = path.join(DATA_DIR, "state.json");
 
-// Optional ntfy push notification config (for locked/closed phone alerts)
+// Optional push notification config (for locked/closed phone alerts)
 const NTFY_SERVER = (process.env.NTFY_SERVER || "https://ntfy.sh").replace(/\/+$/, "");
 const NTFY_TOPIC = (process.env.NTFY_TOPIC || "").trim();
 const NTFY_TOKEN = (process.env.NTFY_TOKEN || "").trim();
+const DISCORD_WEBHOOK_URL = (process.env.DISCORD_WEBHOOK_URL || "").trim();
 const APP_PUBLIC_URL = (process.env.APP_PUBLIC_URL || "").trim().replace(/\/+$/, "");
 
 const MIME_TYPES = {
@@ -100,6 +101,7 @@ function publicState() {
     alarm: state.alarm,
     hasAdminPin: state.adminPin.length > 0,
     ntfyEnabled: Boolean(NTFY_TOPIC),
+    discordEnabled: Boolean(DISCORD_WEBHOOK_URL),
     items: state.items,
     updatedAt: state.updatedAt,
   };
@@ -161,6 +163,65 @@ async function sendNtfyAlarm(message, baseUrl) {
     console.error("ntfy push error:", err.message);
     return { sent: false, error: err.message };
   }
+}
+
+async function sendDiscordAlarm(message, baseUrl) {
+  if (!DISCORD_WEBHOOK_URL) {
+    return { sent: false, skipped: true };
+  }
+  const userUrl = `${baseUrl}/user`;
+  try {
+    const res = await fetch(DISCORD_WEBHOOK_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: "NoMoreAnxiety",
+        content: `@everyone 🚨 **${message}**\nOpen to turn off: ${userUrl}`,
+        allowed_mentions: { parse: ["everyone"] },
+        embeds: [
+          {
+            title: "💗 NoMoreAnxiety Alarm",
+            description: `**${message}**\n\n[Tap here to open & turn off alarm](${userUrl})`,
+            color: 0xec4899,
+            timestamp: new Date().toISOString(),
+          },
+        ],
+      }),
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      console.error("Discord webhook failed:", res.status, text);
+      return { sent: false, error: `Discord HTTP ${res.status}` };
+    }
+    return { sent: true };
+  } catch (err) {
+    console.error("Discord webhook error:", err.message);
+    return { sent: false, error: err.message };
+  }
+}
+
+async function sendAlarmPush(message, baseUrl) {
+  const results = [];
+  if (DISCORD_WEBHOOK_URL) {
+    const d = await sendDiscordAlarm(message, baseUrl);
+    results.push({ service: "Discord", ...d });
+  }
+  if (NTFY_TOPIC) {
+    const n = await sendNtfyAlarm(message, baseUrl);
+    results.push({ service: "ntfy", ...n });
+  }
+  if (!results.length) {
+    return { sent: false, skipped: true, results };
+  }
+  const anySent = results.some((r) => r.sent);
+  const errors = results
+    .filter((r) => !r.sent && !r.skipped)
+    .map((r) => r.error || `${r.service} failed`);
+  return {
+    sent: anySent,
+    error: anySent ? undefined : errors.join(", "),
+    results,
+  };
 }
 
 function saveAndBroadcast() {
@@ -320,7 +381,7 @@ const server = http.createServer(async (req, res) => {
         stoppedAt: state.alarm.stoppedAt,
       };
       saveAndBroadcast();
-      const push = await sendNtfyAlarm(state.alarm.message, getBaseUrl(req));
+      const push = await sendAlarmPush(state.alarm.message, getBaseUrl(req));
       sendJson(res, 200, { ...publicState(), push });
       return;
     }
